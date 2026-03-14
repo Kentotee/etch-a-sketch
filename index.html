@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Etch A Sketch</title>
+<link href="https://fonts.googleapis.com/css2?family=Boogaloo&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --red: #CC2200;
+    --red-dark: #991900;
+    --red-light: #E03319;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #CC2200;
+    font-family: 'Nunito', sans-serif;
+  }
+
+  .frame {
+    width: 100vw;
+    height: 100vh;
+    background: var(--red);
+    display: flex;
+    flex-direction: column;
+    padding: 18px 22px 14px;
+    position: relative;
+  }
+
+  .frame::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.08) 0%, transparent 45%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .screen-wrap {
+    flex: 1;
+    background: #111;
+    border-radius: 8px;
+    padding: 8px;
+    box-shadow: inset 0 4px 14px rgba(0,0,0,0.8);
+    position: relative;
+    z-index: 1;
+    min-height: 0;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 4px;
+    cursor: crosshair;
+    touch-action: none;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  .knob-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 10px 2px;
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+  }
+
+  .knob-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .knob-circle {
+    width: clamp(48px, 6vw, 66px);
+    height: clamp(48px, 6vw, 66px);
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, #777 0%, #bbb 18%, #555 40%, #aaa 62%, #777 80%, #999 100%);
+    border: 3px solid #1a1a1a;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.55), inset 0 1px 3px rgba(255,255,255,0.15);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.12s, filter 0.12s;
+    font-size: clamp(16px, 2.5vw, 22px);
+    position: relative;
+  }
+
+  .knob-circle::after {
+    content: '';
+    position: absolute;
+    top: 7px; left: 50%;
+    transform: translateX(-50%);
+    width: 4px; height: 4px;
+    background: #222;
+    border-radius: 50%;
+  }
+
+  .knob-btn:hover .knob-circle { filter: brightness(1.15); }
+  .knob-btn:active .knob-circle { transform: scale(0.93); }
+
+  .knob-circle.red-knob {
+    background: conic-gradient(from 0deg, #992211 0%, #dd4422 18%, #771a0d 40%, #cc3311 62%, #992211 80%, #bb2200 100%);
+  }
+
+  .knob-label {
+    font-size: clamp(9px, 1.2vw, 11px);
+    color: rgba(255,255,255,0.6);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+
+  .knob-group { display: flex; gap: clamp(12px, 3vw, 28px); }
+
+  .shake-hint {
+    font-size: clamp(9px, 1.1vw, 11px);
+    color: rgba(255,255,255,0.35);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  /* TOAST */
+  .toast {
+    position: fixed;
+    bottom: 100px; left: 50%;
+    transform: translateX(-50%) translateY(60px);
+    background: rgba(20,10,5,0.95);
+    color: #fff;
+    padding: 10px 22px;
+    border-radius: 50px;
+    font-size: 13px; font-weight: 600;
+    border: 1px solid rgba(255,255,255,0.1);
+    transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1), opacity 0.3s;
+    opacity: 0; z-index: 999;
+    white-space: nowrap; pointer-events: none;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+  /* GALLERY PANEL */
+  .gallery-panel {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: #1a0d06;
+    border-radius: 20px 20px 0 0;
+    padding: 16px 20px 32px;
+    transform: translateY(100%);
+    transition: transform 0.35s cubic-bezier(0.32,0.72,0,1);
+    z-index: 500;
+    max-height: 72vh;
+    overflow-y: auto;
+    box-shadow: 0 -8px 32px rgba(0,0,0,0.5);
+    border-top: 1px solid rgba(255,255,255,0.07);
+  }
+  .gallery-panel.open { transform: translateY(0); }
+
+  .gallery-handle {
+    width: 40px; height: 4px;
+    background: rgba(255,255,255,0.18);
+    border-radius: 2px;
+    margin: 0 auto 14px;
+  }
+
+  .gallery-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 16px;
+  }
+
+  .gallery-title {
+    font-family: 'Boogaloo', cursive;
+    font-size: 1.3rem; color: rgba(255,255,255,0.85); letter-spacing: 0.05em;
+  }
+
+  .gallery-close {
+    background: rgba(255,255,255,0.07); border: none;
+    color: rgba(255,255,255,0.6); border-radius: 8px;
+    padding: 6px 14px; cursor: pointer;
+    font-family: 'Nunito', sans-serif; font-size: 12px; font-weight: 700;
+  }
+
+  .gallery-empty {
+    text-align: center; padding: 36px;
+    color: rgba(255,255,255,0.2); font-size: 13px; line-height: 2;
+  }
+
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+  }
+
+  .gallery-item {
+    border-radius: 10px; overflow: hidden;
+    background: var(--red-dark); cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+    transition: transform 0.18s;
+  }
+  .gallery-item:hover { transform: translateY(-2px); }
+
+  .gallery-item img {
+    width: 100%; height: 90px;
+    object-fit: cover; display: block;
+    image-rendering: pixelated;
+  }
+
+  .gallery-item-footer {
+    padding: 6px 8px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  .gallery-item-date { font-size: 9px; color: rgba(255,255,255,0.45); font-weight: 700; }
+  .gallery-item-actions { display: flex; gap: 5px; }
+  .gallery-action {
+    background: none; border: none; cursor: pointer;
+    font-size: 12px; opacity: 0.65;
+    transition: opacity 0.15s, transform 0.15s; padding: 0; line-height: 1;
+  }
+  .gallery-action:hover { opacity: 1; transform: scale(1.2); }
+
+  /* MODAL */
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.88);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 700; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s; padding: 24px;
+  }
+  .modal-overlay.open { opacity: 1; pointer-events: all; }
+
+  .modal {
+    background: #1e140a; border-radius: 16px; overflow: hidden;
+    max-width: 480px; width: 100%;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.7);
+    transform: scale(0.92);
+    transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1);
+    border: 1px solid rgba(255,255,255,0.07);
+  }
+  .modal-overlay.open .modal { transform: scale(1); }
+  .modal img { width: 100%; display: block; image-rendering: pixelated; }
+
+  .modal-footer {
+    padding: 12px 16px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .modal-close {
+    background: rgba(255,255,255,0.07); border: none; color: #fff;
+    border-radius: 8px; padding: 7px 16px; cursor: pointer;
+    font-family: 'Nunito', sans-serif; font-size: 13px; font-weight: 700;
+  }
+  .modal-dl {
+    background: var(--red); border: none; color: #fff;
+    border-radius: 8px; padding: 7px 18px; cursor: pointer;
+    font-family: 'Nunito', sans-serif; font-size: 13px; font-weight: 700;
+  }
+
+  .backdrop {
+    position: fixed; inset: 0; z-index: 400; display: none;
+  }
+  .backdrop.show { display: block; }
+
+  @keyframes shake {
+    0%,100% { transform: translateX(0) rotate(0deg); }
+    10% { transform: translateX(-10px) rotate(-2.5deg); }
+    25% { transform: translateX(12px) rotate(2.5deg); }
+    40% { transform: translateX(-10px) rotate(-2deg); }
+    55% { transform: translateX(10px) rotate(2deg); }
+    70% { transform: translateX(-6px) rotate(-1deg); }
+    85% { transform: translateX(5px) rotate(1deg); }
+  }
+  .shaking { animation: shake 0.55s ease-in-out; }
+</style>
+</head>
+<body>
+
+<div class="frame" id="frame">
+  <div class="screen-wrap">
+    <canvas id="etch"></canvas>
+  </div>
+  <div class="knob-row">
+    <button class="knob-btn" onclick="saveToGallery()">
+      <div class="knob-circle"></div>
+      <span class="knob-label">Save</span>
+    </button>
+    <span class="shake-hint">Shake phone to erase</span>
+    <div class="knob-group">
+      <button class="knob-btn" onclick="openGallery()">
+        <div class="knob-circle"></div>
+        <span class="knob-label">Gallery</span>
+      </button>
+      <button class="knob-btn" onclick="toggleLock()">
+        <div class="knob-circle" id="lock-knob"></div>
+        <span class="knob-label" id="lock-label" style="min-width:52px;text-align:center;">Unlocked</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="backdrop" id="backdrop" onclick="closeGallery()"></div>
+
+<div class="gallery-panel" id="gallery-panel">
+  <div class="gallery-handle"></div>
+  <div class="gallery-header">
+    <span class="gallery-title">My Gallery</span>
+    <button class="gallery-close" onclick="closeGallery()">Close</button>
+  </div>
+  <div class="gallery-empty" id="gallery-empty">No drawings yet.<br>Hit Save to keep one!</div>
+  <div class="gallery-grid" id="gallery-grid"></div>
+</div>
+
+<div class="modal-overlay" id="modal" onclick="closeModal(event)">
+  <div class="modal">
+    <img id="modal-img" src="" alt="Drawing">
+    <div class="modal-footer">
+      <button class="modal-close" onclick="document.getElementById('modal').classList.remove('open')">Close</button>
+      <button class="modal-dl" id="modal-dl-btn">Download</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const canvas = document.getElementById('etch');
+  const ctx = canvas.getContext('2d');
+  let px = 0, py = 0;
+  let drawing = false;
+  let locked = false;
+  let gallery = [];
+
+  try { gallery = JSON.parse(localStorage.getItem('etch-gallery') || '[]'); } catch(e) { gallery = []; }
+
+  function resizeCanvas() {
+    const wrap = canvas.parentElement;
+    // Low resolution for pixel feel — divide by 3 for chunky pixels
+    canvas.width = Math.floor(wrap.clientWidth / 3);
+    canvas.height = Math.floor(wrap.clientHeight / 3);
+    initScreen();
+  }
+
+  function initScreen() {
+    px = Math.floor(canvas.width / 2);
+    py = Math.floor(canvas.height / 2);
+    ctx.fillStyle = '#B8CCA0';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function drawTo(nx, ny) {
+    if (locked) return;
+    nx = Math.round(Math.max(1, Math.min(canvas.width - 1, nx)));
+    ny = Math.round(Math.max(1, Math.min(canvas.height - 1, ny)));
+
+    // Bresenham line for crisp pixelated steps
+    let x0 = px, y0 = py;
+    const dx = Math.abs(nx - x0), dy = Math.abs(ny - y0);
+    const sx = x0 < nx ? 1 : -1;
+    const sy = y0 < ny ? 1 : -1;
+    let err = dx - dy;
+
+    ctx.fillStyle = '#2A4A1A';
+    while (true) {
+      ctx.fillRect(x0, y0, 2, 2);
+      if (x0 === nx && y0 === ny) break;
+      const e2 = 2 * err;
+      if (e2 > -dy) { err -= dy; x0 += sx; }
+      if (e2 < dx)  { err += dx; y0 += sy; }
+    }
+
+    px = nx; py = ny;
+  }
+
+  function getPos(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / r.width;
+    const scaleY = canvas.height / r.height;
+    return [
+      Math.round((clientX - r.left) * scaleX),
+      Math.round((clientY - r.top) * scaleY)
+    ];
+  }
+
+  function eraseAndReset() {
+    const frame = document.getElementById('frame');
+    frame.classList.add('shaking');
+    frame.addEventListener('animationend', () => {
+      frame.classList.remove('shaking');
+      initScreen();
+    }, { once: true });
+    showToast('Erased');
+  }
+
+  function toggleLock() {
+    locked = !locked;
+    const knob = document.getElementById('lock-knob');
+    const label = document.getElementById('lock-label');
+    knob.classList.toggle('red-knob', locked);
+    label.textContent = locked ? 'Locked' : 'Unlocked';
+    canvas.style.cursor = locked ? 'not-allowed' : 'crosshair';
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  function saveToGallery() {
+    const off = document.createElement('canvas');
+    off.width = canvas.width * 3;
+    off.height = canvas.height * 3;
+    const oc = off.getContext('2d');
+    oc.imageSmoothingEnabled = false;
+    oc.drawImage(canvas, 0, 0, off.width, off.height);
+    const dataURL = off.toDataURL('image/png');
+    const entry = {
+      id: Date.now(),
+      data: dataURL,
+      date: new Date().toLocaleDateString('en-SG', { day: 'numeric', month: 'short' })
+    };
+    gallery.unshift(entry);
+    if (gallery.length > 20) gallery = gallery.slice(0, 20);
+    try { localStorage.setItem('etch-gallery', JSON.stringify(gallery)); } catch(e) {}
+    renderGallery();
+    showToast('Saved');
+  }
+
+  function openGallery() {
+    document.getElementById('gallery-panel').classList.add('open');
+    document.getElementById('backdrop').classList.add('show');
+  }
+
+  function closeGallery() {
+    document.getElementById('gallery-panel').classList.remove('open');
+    document.getElementById('backdrop').classList.remove('show');
+  }
+
+  function renderGallery() {
+    const grid = document.getElementById('gallery-grid');
+    const empty = document.getElementById('gallery-empty');
+    empty.style.display = gallery.length === 0 ? 'block' : 'none';
+    grid.innerHTML = gallery.map(item => `
+      <div class="gallery-item">
+        <img src="${item.data}" alt="Drawing" onclick="openModal('${item.id}')">
+        <div class="gallery-item-footer">
+          <span class="gallery-item-date">${item.date}</span>
+          <div class="gallery-item-actions">
+            <button class="gallery-action" onclick="downloadItem('${item.id}')">↓</button>
+            <button class="gallery-action" onclick="deleteItem('${item.id}')">✕</button>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function openModal(id) {
+    const item = gallery.find(g => g.id == id);
+    if (!item) return;
+    document.getElementById('modal-img').src = item.data;
+    document.getElementById('modal-dl-btn').onclick = () => downloadItem(id);
+    document.getElementById('modal').classList.add('open');
+  }
+
+  function closeModal(e) {
+    if (e.target === document.getElementById('modal'))
+      document.getElementById('modal').classList.remove('open');
+  }
+
+  function downloadItem(id) {
+    const item = gallery.find(g => g.id == id);
+    if (!item) return;
+    const a = document.createElement('a');
+    a.download = `etch-${item.date.replace(/ /g,'-')}.png`;
+    a.href = item.data;
+    a.click();
+    showToast('Downloaded');
+  }
+
+  function deleteItem(id) {
+    gallery = gallery.filter(g => g.id != id);
+    try { localStorage.setItem('etch-gallery', JSON.stringify(gallery)); } catch(e) {}
+    renderGallery();
+    document.getElementById('modal').classList.remove('open');
+    showToast('Deleted');
+  }
+
+  // Mouse
+  canvas.addEventListener('mousedown', e => {
+    if (locked) return;
+    drawing = true;
+    [px, py] = getPos(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('mousemove', e => {
+    if (!drawing || locked) return;
+    drawTo(...getPos(e.clientX, e.clientY));
+  });
+  canvas.addEventListener('mouseup', () => drawing = false);
+  canvas.addEventListener('mouseleave', () => drawing = false);
+
+  // Touch
+  canvas.addEventListener('touchstart', e => {
+    if (locked) return;
+    e.preventDefault(); drawing = true;
+    [px, py] = getPos(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: false });
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (!drawing || locked) return;
+    drawTo(...getPos(e.touches[0].clientX, e.touches[0].clientY));
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => drawing = false);
+
+  // Arrow keys
+  document.addEventListener('keydown', e => {
+    const map = { ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1] };
+    if (map[e.key]) { e.preventDefault(); drawTo(px + map[e.key][0], py + map[e.key][1]); }
+  });
+
+  // Shake
+  let lastShake = 0, lastAcc = { x:0, y:0, z:0 };
+  window.addEventListener('devicemotion', e => {
+    const acc = e.accelerationIncludingGravity;
+    if (!acc) return;
+    const d = Math.abs(acc.x - lastAcc.x) + Math.abs(acc.y - lastAcc.y) + Math.abs(acc.z - lastAcc.z);
+    lastAcc = { x: acc.x, y: acc.y, z: acc.z };
+    const now = Date.now();
+    if (d > 40 && now - lastShake > 1500) { lastShake = now; eraseAndReset(); }
+  });
+
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+    document.body.addEventListener('click', async () => {
+      try { await DeviceMotionEvent.requestPermission(); } catch(e) {}
+    }, { once: true });
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+  renderGallery();
+</script>
+</body>
+</html>
