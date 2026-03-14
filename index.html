@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Etch A Sketch</title>
 <link href="https://fonts.googleapis.com/css2?family=Boogaloo&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -23,11 +23,12 @@
 
   .frame {
     width: 100vw;
-    height: 100vh;
+    height: 100dvh;
     background: var(--red);
     display: flex;
     flex-direction: column;
-    padding: 18px 22px 14px;
+    padding: 18px 22px 0;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
     position: relative;
   }
 
@@ -66,7 +67,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 10px 10px 2px;
+    padding: 14px 10px 10px;
     position: relative;
     z-index: 1;
     flex-shrink: 0;
@@ -111,10 +112,6 @@
   .knob-btn:hover .knob-circle { filter: brightness(1.15); }
   .knob-btn:active .knob-circle { transform: scale(0.93); }
 
-  .knob-circle.red-knob {
-    background: conic-gradient(from 0deg, #992211 0%, #dd4422 18%, #771a0d 40%, #cc3311 62%, #992211 80%, #bb2200 100%);
-  }
-
   .knob-label {
     font-size: clamp(9px, 1.2vw, 11px);
     color: rgba(255,255,255,0.6);
@@ -124,15 +121,6 @@
   }
 
   .knob-group { display: flex; gap: clamp(12px, 3vw, 28px); }
-
-  .shake-hint {
-    font-size: clamp(9px, 1.1vw, 11px);
-    color: rgba(255,255,255,0.35);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    font-weight: 600;
-    text-align: center;
-  }
 
   /* TOAST */
   .toast {
@@ -295,15 +283,14 @@
       <div class="knob-circle"></div>
       <span class="knob-label">Save</span>
     </button>
-    <span class="shake-hint">Shake phone to erase</span>
     <div class="knob-group">
       <button class="knob-btn" onclick="openGallery()">
         <div class="knob-circle"></div>
         <span class="knob-label">Gallery</span>
       </button>
-      <button class="knob-btn" onclick="toggleLock()">
-        <div class="knob-circle" id="lock-knob"></div>
-        <span class="knob-label" id="lock-label" style="min-width:52px;text-align:center;">Unlocked</span>
+      <button class="knob-btn" onclick="eraseAndReset()">
+        <div class="knob-circle"></div>
+        <span class="knob-label">Erase</span>
       </button>
     </div>
   </div>
@@ -337,7 +324,6 @@
   const ctx = canvas.getContext('2d');
   let px = 0, py = 0;
   let drawing = false;
-  let locked = false;
   let gallery = [];
 
   try { gallery = JSON.parse(localStorage.getItem('etch-gallery') || '[]'); } catch(e) { gallery = []; }
@@ -358,7 +344,6 @@
   }
 
   function drawTo(nx, ny) {
-    if (locked) return;
     nx = Math.round(Math.max(1, Math.min(canvas.width - 1, nx)));
     ny = Math.round(Math.max(1, Math.min(canvas.height - 1, ny)));
 
@@ -401,14 +386,7 @@
     showToast('Erased');
   }
 
-  function toggleLock() {
-    locked = !locked;
-    const knob = document.getElementById('lock-knob');
-    const label = document.getElementById('lock-label');
-    knob.classList.toggle('red-knob', locked);
-    label.textContent = locked ? 'Locked' : 'Unlocked';
-    canvas.style.cursor = locked ? 'not-allowed' : 'crosshair';
-  }
+
 
   function showToast(msg) {
     const t = document.getElementById('toast');
@@ -498,12 +476,11 @@
 
   // Mouse
   canvas.addEventListener('mousedown', e => {
-    if (locked) return;
     drawing = true;
     [px, py] = getPos(e.clientX, e.clientY);
   });
   canvas.addEventListener('mousemove', e => {
-    if (!drawing || locked) return;
+    if (!drawing) return;
     drawTo(...getPos(e.clientX, e.clientY));
   });
   canvas.addEventListener('mouseup', () => drawing = false);
@@ -511,13 +488,12 @@
 
   // Touch
   canvas.addEventListener('touchstart', e => {
-    if (locked) return;
     e.preventDefault(); drawing = true;
     [px, py] = getPos(e.touches[0].clientX, e.touches[0].clientY);
   }, { passive: false });
   canvas.addEventListener('touchmove', e => {
     e.preventDefault();
-    if (!drawing || locked) return;
+    if (!drawing) return;
     drawTo(...getPos(e.touches[0].clientX, e.touches[0].clientY));
   }, { passive: false });
   canvas.addEventListener('touchend', () => drawing = false);
@@ -528,22 +504,6 @@
     if (map[e.key]) { e.preventDefault(); drawTo(px + map[e.key][0], py + map[e.key][1]); }
   });
 
-  // Shake
-  let lastShake = 0, lastAcc = { x:0, y:0, z:0 };
-  window.addEventListener('devicemotion', e => {
-    const acc = e.accelerationIncludingGravity;
-    if (!acc) return;
-    const d = Math.abs(acc.x - lastAcc.x) + Math.abs(acc.y - lastAcc.y) + Math.abs(acc.z - lastAcc.z);
-    lastAcc = { x: acc.x, y: acc.y, z: acc.z };
-    const now = Date.now();
-    if (d > 40 && now - lastShake > 1500) { lastShake = now; eraseAndReset(); }
-  });
-
-  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-    document.body.addEventListener('click', async () => {
-      try { await DeviceMotionEvent.requestPermission(); } catch(e) {}
-    }, { once: true });
-  }
 
   window.addEventListener('resize', resizeCanvas);
   resizeCanvas();
